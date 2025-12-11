@@ -1,0 +1,520 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>System Configurator</title>
+    <!-- PeerJS -->
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* ========================
+           1. THEME & VARIABLES
+           ======================== */
+        :root {
+            --bg: #000000;
+            --surface: #121212;
+            --text: #ffffff;
+            --accent-pink: #FF007F;   /* Bright Pink */
+            --accent-yellow: #FFD700; /* Gold/Yellowish */
+            --danger: #FF3B30;
+            --success: #00E676;
+        }
+
+        * {
+            box-sizing: border-box; margin: 0; padding: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            user-select: none; -webkit-user-select: none; /* Prevent Selection */
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        button, input { -webkit-tap-highlight-color: transparent; user-select: text; }
+
+        /* TV/Keyboard High-Contrast Focus */
+        :focus-visible {
+            outline: 3px solid var(--accent-yellow);
+            box-shadow: 0 0 25px rgba(255, 215, 0, 0.6);
+            transform: scale(1.02);
+            z-index: 9999;
+        }
+
+        /* View State Management */
+        .view-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; flex-direction: column; background: var(--bg);
+            transition: opacity 0.3s ease;
+        }
+        .active { display: flex !important; animation: fadeIn 0.5s ease; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        /* ========================
+           2. LOCK SCREEN (BMI)
+           ======================== */
+        #view-lock { align-items: center; justify-content: center; padding: 30px; z-index: 100; }
+
+        .lock-card { width: 100%; max-width: 350px; text-align: center; }
+        
+        .app-title {
+            font-size: 20px; color: #444; margin-bottom: 40px; 
+            letter-spacing: 2px; text-transform: uppercase;
+        }
+
+        .minimal-input {
+            width: 100%; background: transparent; border: none;
+            border-bottom: 2px solid #333; color: white;
+            padding: 15px 5px; font-size: 18px; margin-bottom: 25px;
+            border-radius: 0; transition: border 0.3s;
+        }
+        .minimal-input:focus { border-bottom-color: var(--accent-yellow); }
+        .minimal-input::placeholder { color: #555; }
+
+        .btn-main {
+            width: 100%; background: var(--text); color: black;
+            border: none; padding: 18px; border-radius: 30px;
+            font-size: 16px; font-weight: bold; cursor: pointer;
+            text-transform: uppercase; letter-spacing: 1px;
+            box-shadow: 0 5px 20px rgba(255,255,255,0.1);
+            transition: transform 0.2s;
+        }
+        .btn-main:active { transform: scale(0.98); }
+
+        /* Secret Input */
+        #bmi-result {
+            margin-top: 40px; width: 100%; background: transparent;
+            border: 1px dashed #333; color: var(--accent-yellow);
+            text-align: center; font-family: monospace; font-size: 20px;
+            padding: 15px; outline: none; border-radius: 8px;
+        }
+        #bmi-result::placeholder { color: #333; }
+
+        /* ========================
+           3. SECURE VIDEO UI
+           ======================== */
+        #view-video { z-index: 10; }
+
+        .video-stage {
+            position: relative; flex: 1; background: #000;
+            display: flex; justify-content: center; align-items: center;
+        }
+        #remote-video { width: 100%; height: 100%; object-fit: cover; opacity: 0.8; }
+        #local-video {
+            width: 100px; height: 150px; object-fit: cover; position: absolute;
+            bottom: 30px; right: 20px; border-radius: 15px;
+            border: 2px solid rgba(255,255,255,0.2); background: #111;
+            z-index: 5; box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+        }
+
+        /* Pink/White Volume Slider */
+        .vol-slider-wrapper {
+            position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.6); backdrop-filter: blur(10px);
+            padding: 12px 25px; border-radius: 50px; display: flex; align-items: center; gap: 15px;
+            border: 1px solid rgba(255,255,255,0.1); width: 220px; z-index: 20;
+        }
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%;
+            background: var(--accent-pink); margin-top: -6px; cursor: pointer;
+            box-shadow: 0 0 10px var(--accent-pink);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; cursor: pointer; background: #444; border-radius: 2px;
+        }
+
+        /* Controls */
+        .controls-dock {
+            background: var(--surface); padding: 25px; border-top: 1px solid #222;
+            display: flex; flex-direction: column; gap: 20px;
+        }
+
+        /* ID Bar */
+        .id-unit {
+            display: flex; align-items: center; background: #000; padding: 5px 5px 5px 20px;
+            border-radius: 50px; border: 1px solid #333;
+        }
+        #my-id-input {
+            flex: 1; background: transparent; border: none; color: var(--accent-pink);
+            font-family: monospace; font-size: 16px; font-weight: bold; outline: none;
+        }
+        .icon-btn {
+            width: 45px; height: 45px; border-radius: 50%; border: none;
+            background: #222; color: #fff; cursor: pointer; margin-left: 5px;
+        }
+        .icon-btn:hover { background: #333; color: var(--accent-yellow); }
+
+        /* Action Buttons */
+        .action-row { display: flex; justify-content: center; gap: 25px; }
+        .circle-btn {
+            width: 60px; height: 60px; border-radius: 50%; background: #222; border: 1px solid #333;
+            color: #fff; font-size: 20px; display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s; cursor: pointer;
+        }
+        .circle-btn.active { background: var(--text); color: black; border-color: white; }
+
+        /* Call Buttons */
+        .connect-row { display: flex; gap: 15px; }
+        .peer-input {
+            flex: 1; background: #222; border: 1px solid #333; color: white;
+            padding: 15px 20px; border-radius: 12px; font-size: 16px; outline: none;
+        }
+        .peer-input:focus { border-color: var(--accent-pink); }
+        
+        .btn-call {
+            flex: 1; background: var(--accent-pink); color: white; border: none;
+            padding: 15px; border-radius: 12px; font-weight: bold; font-size: 16px;
+            cursor: pointer; box-shadow: 0 0 20px rgba(255, 0, 127, 0.4);
+        }
+        .btn-end {
+            width: 100%; background: var(--danger); color: white; border: none;
+            padding: 15px; border-radius: 12px; font-weight: bold; font-size: 16px;
+            cursor: pointer; display: none;
+        }
+
+        /* ========================
+           4. MODALS (CONNECTING)
+           ======================== */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.92); z-index: 2000; display: none;
+            flex-direction: column; justify-content: center; align-items: center;
+        }
+        
+        .loader-ring {
+            width: 60px; height: 60px; border: 4px solid #333;
+            border-top: 4px solid var(--accent-pink); border-radius: 50%;
+            animation: spin 1s linear infinite; margin-bottom: 25px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .modal-text { color: white; font-size: 18px; font-weight: 300; letter-spacing: 1px; }
+        
+        /* Incoming Call */
+        .incoming-actions { display: flex; gap: 40px; margin-top: 40px; }
+        .inc-btn {
+            width: 70px; height: 70px; border-radius: 50%; border: none;
+            font-size: 24px; color: white; cursor: pointer;
+        }
+
+    </style>
+</head>
+<!-- Security: Context Menu Disabled -->
+<body oncontextmenu="return false">
+
+    <!-- VIEW 1: LOCK SCREEN -->
+    <div id="view-lock" class="view-layer active">
+        <div class="lock-card">
+            <div class="app-title">System Config</div>
+            
+            <!-- Minimal Inputs -->
+            <input type="number" id="weight" class="minimal-input" placeholder="WEIGHT (KG)" tabindex="1">
+            <input type="number" id="height" class="minimal-input" placeholder="HEIGHT (CM)" tabindex="2">
+            
+            <button class="btn-main" onclick="calcBMI()" tabindex="3">Calculate</button>
+            
+            <!-- Secret Code Entry -->
+            <input type="text" id="bmi-result" placeholder="STATUS: WAITING" oninput="checkSecretCode(this)" tabindex="4" autocomplete="off">
+        </div>
+    </div>
+
+    <!-- VIEW 2: SECURE VIDEO -->
+    <div id="view-video" class="view-layer">
+        <div class="video-stage">
+            <video id="remote-video" autoplay playsinline></video>
+            <video id="local-video" autoplay playsinline muted></video>
+
+            <!-- Volume Slider -->
+            <div class="vol-slider-wrapper">
+                <i class="fas fa-volume-down" style="color:#888; font-size:12px"></i>
+                <input type="range" id="vol-slider" min="0" max="1" step="0.05" value="1" oninput="adjustVolume(this.value)" tabindex="10">
+                <i class="fas fa-volume-up" style="color:var(--text); font-size:12px"></i>
+            </div>
+        </div>
+
+        <div class="controls-dock">
+            <!-- ID Bar -->
+            <div class="id-unit">
+                <input type="text" id="my-id-input" placeholder="Initializing..." tabindex="11">
+                <button class="icon-btn" onclick="updateMyId()" title="Refresh Identity" tabindex="12"><i class="fas fa-sync"></i></button>
+                <button class="icon-btn" onclick="copyId()" title="Copy Identity" tabindex="13"><i class="fas fa-copy"></i></button>
+            </div>
+
+            <!-- Toggles -->
+            <div class="action-row">
+                <button class="circle-btn" onclick="toggleMute()" id="btn-mute" tabindex="14"><i class="fas fa-microphone"></i></button>
+                <button class="circle-btn" onclick="flipCamera()" tabindex="15"><i class="fas fa-camera-rotate"></i></button>
+                <button class="circle-btn" onclick="shareScreen()" tabindex="16"><i class="fas fa-desktop"></i></button>
+            </div>
+
+            <!-- Call Actions -->
+            <div id="call-init-ui" class="connect-row">
+                <input type="text" class="peer-input" id="peer-id-input" placeholder="Target Identity" tabindex="17">
+                <button class="btn-call" onclick="startCall()" tabindex="18">CONNECT</button>
+            </div>
+            
+            <button id="btn-end-ui" class="btn-end" onclick="endCall()" tabindex="19">TERMINATE LINK</button>
+        </div>
+    </div>
+
+    <!-- MODAL 1: CONNECTING... -->
+    <div id="modal-connecting" class="modal-overlay">
+        <div class="loader-ring"></div>
+        <div class="modal-text">ESTABLISHING SECURE LINK...</div>
+        <div style="margin-top:10px; color:#666; font-size:12px">ENCRYPTING STREAM</div>
+        <button onclick="cancelConnection()" style="margin-top:30px; background:none; border:1px solid #444; color:#888; padding:8px 20px; border-radius:20px; cursor:pointer">CANCEL</button>
+    </div>
+
+    <!-- MODAL 2: INCOMING -->
+    <div id="modal-incoming" class="modal-overlay">
+        <div class="modal-text" style="color:var(--accent-yellow)">INCOMING TRANSMISSION</div>
+        <div id="caller-id-disp" style="color:#666; margin-top:10px; font-family:monospace">UNKNOWN SOURCE</div>
+        <div class="incoming-actions">
+            <button class="inc-btn" style="background:var(--danger)" onclick="rejectIncomingCall()"><i class="fas fa-times"></i></button>
+            <button class="inc-btn" style="background:var(--success); box-shadow:0 0 25px var(--success)" onclick="acceptIncomingCall()"><i class="fas fa-phone"></i></button>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================
+           SECURITY & INTEGRITY PROTOCOLS
+           ========================================= */
+        document.addEventListener('keydown', function(e) {
+            // Block F12, Ctrl+Shift+I, Ctrl+U
+            if(e.key === 'F12' || (e.ctrlKey && e.shiftKey && e.key === 'I') || (e.ctrlKey && e.key === 'u')) {
+                e.preventDefault();
+                alert("SECURITY ALERT: SYSTEM INTEGRITY CHECK FAILED.");
+                return false;
+            }
+        });
+
+        // ================= STATE CONFIG =================
+        const SECRET_CODE = "#7890#";
+        let isAppLocked = true;
+        let lockTimer = null;
+        
+        let peer = null;
+        let localStream = null;
+        let currentCall = null;
+        let incomingReq = null;
+        let currentFacingMode = 'user';
+
+        // ================= VIEW CONTROLLER =================
+        function switchLayer(layerId) {
+            document.querySelectorAll('.view-layer').forEach(l => l.classList.remove('active'));
+            document.getElementById(layerId).classList.add('active');
+        }
+
+        // ================= LOCK/UNLOCK LOGIC =================
+        function calcBMI() {
+            const w = document.getElementById('weight').value;
+            const h = document.getElementById('height').value;
+            const res = document.getElementById('bmi-result');
+            if(w && h) res.value = "BMI: " + (w/((h/100)**2)).toFixed(2);
+        }
+
+        function checkSecretCode(input) {
+            if(input.value.includes(SECRET_CODE)) {
+                input.value = "AUTHENTICATED";
+                input.style.color = "var(--success)";
+                setTimeout(() => {
+                    isAppLocked = false;
+                    input.value = "";
+                    input.style.color = "var(--accent-yellow)";
+                    switchLayer('view-video');
+                    initVideoSequence();
+                }, 800);
+            }
+        }
+
+        // Background Auto-Lock
+        document.addEventListener("visibilitychange", () => {
+            if(document.hidden) {
+                lockTimer = setTimeout(() => {
+                    isAppLocked = true;
+                    if(localStream) localStream.getTracks().forEach(t=>t.stop());
+                    switchLayer('view-lock');
+                    document.getElementById('bmi-result').value = "";
+                }, 10000); // 10 seconds grace period
+            } else {
+                if(lockTimer) { clearTimeout(lockTimer); lockTimer = null; }
+                if(!isAppLocked) initVideoSequence(); // Resume camera
+            }
+        });
+
+        // ================= CAMERA & PEER LOGIC =================
+        async function initVideoSequence() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: currentFacingMode }, 
+                    audio: true 
+                });
+                localStream = stream;
+                document.getElementById('local-video').srcObject = stream;
+                
+                // Initialize Peer if needed
+                if(!peer || peer.disconnected) initPeer();
+
+                // If currently in a call, refresh the track
+                if(currentCall && currentCall.peerConnection) {
+                    const videoTrack = stream.getVideoTracks()[0];
+                    const sender = currentCall.peerConnection.getSenders().find(s => s.track.kind === 'video');
+                    if(sender) sender.replaceTrack(videoTrack);
+                }
+
+            } catch(e) { console.error("Hardware Access Denied"); }
+        }
+
+        function initPeer(customId=null) {
+            if(peer) peer.destroy();
+            
+            peer = customId ? new Peer(customId) : new Peer();
+            
+            peer.on('open', id => {
+                document.getElementById('my-id-input').value = id;
+            });
+            
+            peer.on('call', call => {
+                incomingReq = call;
+                document.getElementById('caller-id-disp').innerText = call.peer.toUpperCase();
+                document.getElementById('modal-incoming').style.display = 'flex';
+            });
+
+            peer.on('error', err => {
+                if(err.type === 'unavailable-id') alert("IDENTITY CONFLICT: ID TAKEN");
+            });
+        }
+
+        // ================= CALL ACTIONS =================
+        function startCall() {
+            const targetId = document.getElementById('peer-id-input').value.trim();
+            if(!targetId) return;
+
+            // Show "Connecting..." Overlay
+            document.getElementById('modal-connecting').style.display = 'flex';
+            
+            const call = peer.call(targetId, localStream);
+            handleCallSession(call);
+        }
+
+        function handleCallSession(call) {
+            currentCall = call;
+            
+            call.on('stream', remoteStream => {
+                // Connection Successful - Hide Loader
+                document.getElementById('modal-connecting').style.display = 'none';
+                
+                document.getElementById('remote-video').srcObject = remoteStream;
+                updateUIState(true);
+            });
+
+            call.on('close', () => endCall());
+            call.on('error', () => endCall());
+        }
+
+        function endCall() {
+            if(currentCall) currentCall.close();
+            currentCall = null;
+            document.getElementById('remote-video').srcObject = null;
+            document.getElementById('modal-connecting').style.display = 'none';
+            updateUIState(false);
+        }
+
+        function cancelConnection() {
+            if(currentCall) currentCall.close();
+            document.getElementById('modal-connecting').style.display = 'none';
+        }
+
+        function updateUIState(isLive) {
+            document.getElementById('call-init-ui').style.display = isLive ? 'none' : 'flex';
+            document.getElementById('btn-end-ui').style.display = isLive ? 'block' : 'none';
+        }
+
+        // Incoming Call Handlers
+        function acceptIncomingCall() {
+            if(incomingReq) {
+                incomingReq.answer(localStream);
+                handleCallSession(incomingReq);
+                document.getElementById('modal-incoming').style.display = 'none';
+            }
+        }
+        function rejectIncomingCall() {
+            if(incomingReq) incomingReq.close();
+            document.getElementById('modal-incoming').style.display = 'none';
+        }
+
+        // ================= UTILITIES =================
+        function updateMyId() {
+            const val = document.getElementById('my-id-input').value.trim();
+            if(val) initPeer(val); else initPeer();
+        }
+        function copyId() {
+            const val = document.getElementById('my-id-input').value;
+            if(val) navigator.clipboard.writeText(val);
+        }
+
+        function toggleMute() {
+            if(localStream) {
+                const track = localStream.getAudioTracks()[0];
+                track.enabled = !track.enabled;
+                document.getElementById('btn-mute').classList.toggle('active', !track.enabled);
+            }
+        }
+
+        async function flipCamera() {
+            currentFacingMode = (currentFacingMode === 'user') ? 'environment' : 'user';
+            if(localStream) localStream.getTracks().forEach(t=>t.stop());
+            await initVideoSequence();
+        }
+
+        async function shareScreen() {
+            try {
+                const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+                document.getElementById('local-video').srcObject = screenStream;
+                
+                if(currentCall) {
+                    const videoTrack = screenStream.getVideoTracks()[0];
+                    const sender = currentCall.peerConnection.getSenders().find(s => s.track.kind === 'video');
+                    if(sender) sender.replaceTrack(videoTrack);
+                }
+
+                screenStream.getVideoTracks()[0].onended = () => initVideoSequence();
+            } catch(e) { /* Cancelled */ }
+        }
+
+        function adjustVolume(val) {
+            document.getElementById('remote-video').volume = val;
+        }
+
+        // ================= TV / REMOTE NAVIGATION =================
+        document.addEventListener('keydown', (e) => {
+            if(e.key === 'Enter') {
+                if(document.activeElement.tagName === 'BUTTON') {
+                    document.activeElement.click();
+                    // Special case for ID box refresh on enter
+                    if(document.activeElement.id === 'my-id-input') { updateMyId(); document.activeElement.blur(); }
+                }
+            }
+            if(e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                const inputs = Array.from(document.querySelectorAll('input, button, input[type=range]'))
+                                    .filter(el => el.offsetParent !== null); // Visible only
+                let idx = inputs.indexOf(document.activeElement);
+                
+                if(e.key === 'ArrowDown') idx = (idx + 1) % inputs.length;
+                else idx = (idx - 1 + inputs.length) % inputs.length;
+                
+                inputs[idx].focus();
+            }
+        });
+    </script>
+</body>
+</html>
